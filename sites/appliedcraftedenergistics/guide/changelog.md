@@ -1,5 +1,30 @@
 # 更新日志
 
+## 0.2.4（2026-12-14）
+
+### CCB 0.2.x 管网适配
+
+- 将 CCB 依赖范围更新为 `[0.2.0,0.3)`；发布验证使用 CCB 0.2.0。继续使用 CCB 0.1.1 或 0.1.2 的整合包应保留 ACE 0.2.3；
+- ME 气体接口、AE2 原版 ME 接口方块及接口面板使用稳定的槽位端口身份，适配 CCB 0.2 管网的端点发现与路由；
+- AE 库存、过滤条件或压力设置变化后唤醒对应休眠端口；接口在传输完成后通知管网，避免中途失效导致回滚问题；
+- 气体 P2P 保持单向语义：输出端不接受反向注气，CCB 回滚时仍可恢复未被接收的气体；
+- 带气体压力卡的输入总线按所选气体工作，多种气体共存时不抽取未选气体；ME 网络无法接收时保留未送达气体。
+
+### 验证与涡轮机实测
+
+- 在 Minecraft 1.21.1、NeoForge 21.1.251、AE2 19.2.20、Create 6.0.10、CCB 0.2.0 环境中，发布说明记录的 **10 项服务端 GameTest 全部通过**；
+- 使用高能灵质空气、8 个转子和 4 个喷嘴，16 atm 四路供气：4 条输出总线实测 972.8 GU/t、15 级、240 RPM；4 个 ME 气体接口经止回阀供气实测 960 GU/t、15 级、240 RPM；
+- 每刻为四个喷嘴补满气体的对照组实测 1,024 GU/t、16 级、256 RPM；
+- CCB 0.2.0 自带的两条旧滤网配方仍可能报告解析错误，ACE 未覆盖这些配方。
+
+> 上述 RPM、流量和压力等级是指定 GameTest 配置中的观测值，不是对所有整合包、布局或供气网络的性能保证。测试配置与说明见 [CCB 0.2.0 管网适配与涡轮机实测](/guide/developer-interop)。
+
+### 下载文件
+
+- 文件：`appliedcraftedenergistics-0.2.4.jar`（301,082 字节）
+- SHA-256：`5930c3aa45f39948ec9a2e1e970a0828b5165a7be5277f71f2b6d79c374e373a`
+- [GitHub v0.2.4 发布页](https://github.com/DaKang233/AppliedCraftedEnergistics/releases/tag/v0.2.4) · [直接下载 JAR](https://github.com/DaKang233/AppliedCraftedEnergistics/releases/download/v0.2.4/appliedcraftedenergistics-0.2.4.jar)
+
 ## 0.2.2
 
 ### 高容量气体元件

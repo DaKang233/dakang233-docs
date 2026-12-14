@@ -17,6 +17,7 @@ export default defineConfig({
         { text: '气体 P2P 隧道', link: '/guide/p2p' },
         { text: '元件升级卡', link: '/guide/upgrades' },
         { text: '与 AE2 原生设备互通', link: '/guide/interop' },
+        { text: '特斯拉涡轮机供气', link: '/guide/turbine' },
       ] },
       { text: '参考', items: [
         { text: '气压与容量换算', link: '/guide/pressure' },
@@ -38,6 +39,7 @@ export default defineConfig({
         { text: '气体 P2P 隧道', link: '/guide/p2p' },
         { text: '元件升级卡', link: '/guide/upgrades' },
         { text: '与 AE2 原生设备互通', link: '/guide/interop' },
+        { text: '特斯拉涡轮机供气', link: '/guide/turbine' },
       ] },
       { text: '参考', items: [
         { text: '气压与容量换算', link: '/guide/pressure' },

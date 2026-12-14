@@ -1,148 +1,65 @@
-::: tip 0.2.2 文档说明
-0.2.0 曾移除旧的原版 `ae2:interface` 气体缓存兼容；0.2.2 通过新的 `AeInterfaceGasCompat`
-重新为原版接口注册气体能力（固定 100 kPa、只抽不灌的槽位容器）。ACE 自己的 ME 气体接口仍使用
-`GasInterfaceStorageView`，提供 9 个逐槽 `GasPressureCompartment`，体积 = 目标数量 / 目标压力。
-下文的端点契约与 CCB 求解器分析仍然有效。
-:::
-# 开发者：与 CCB 气体管网的交互
+# 开发者：CCB 0.2.x 管网适配
 
-本页写给想看代码的人：**本模组不实现自己的气体网络，而是"扮演一个符合 CCB 契约的真实容器"**，
-让 CCB 的管道求解器自己完成压力、流量与回滚。下面按契约 → 接触点 → AE 侧策略 → 0.1.2 兼容性展开。
+ACE 0.2.4 面向 Create: Crafted Beginning（CCB）0.2.x 的气体管网接口。发布构建将 CCB 版本范围设为 `[0.2.0,0.3)`；下文的运行验证针对 CCB 0.2.0，不能据此推断其他 0.2.x 小版本已有相同测试覆盖。
 
-## 1. CCB 端点契约（0.1.1 与 0.1.2 均成立）
+## 端点身份与唤醒
 
-CCB 的管网只接受满足以下条件的端点（`GasEndpointDiscovery`，0.1.1 与 0.1.2 的判定一致）：
+CCB 0.2 管网会把已发现的处理器和气室身份绑定到线路端口。若 AE 侧每次查询都返回新的临时对象，或库存槽位变化后没有通知管网，线路可能继续休眠或持有过期绑定。
 
-```java
-GasHandler handler = level.getCapability(GasCapabilities.BLOCK, pos, face);
-if (handler instanceof GasStorageHandler tanks) {
-    for (int tank = 0; tank < tanks.getTanks(); tank++) {
-        GasPressureCompartment compartment = tanks.getPressureCompartment(tank);
-        if (compartment.getVolume() <= 0) continue;   // 没有体积 = 不是容器 = 不产生流量
-        ...
-    }
-}
-```
+ACE 0.2.4 为 ME 气体接口和 AE2 接口库存提供持久的逐槽端口视图：
 
-因此集成点必须同时满足：
+- 每个槽位保留稳定的气室对象和身份；AE2 方块接口的不同面共享同一库存视图，线缆面板则按面板库存隔离；
+- 库存或槽位设置改变时调用 CCB 0.2 的端口变更通知，让对应线路重新评估；
+- AE2 库存监听可能在网络传输中触发，因此适配层将通知排到当前 tick 后处理，避免当前抽气尚未提交就让线路失效；
+- 输入总线的压力与筛选策略遵循所选 GasKey。多种气体同时存在时，筛选未选中的库存不会被抽取。
 
-| 契约 | 方法 | 我们的实现 |
-|---|---|---|
-| 方块能力 | `GasCapabilities.BLOCK` | 方块 / part 上注册 |
-| 存储端点 | `GasStorageHandler` | `GasBufferTank`、`InterfaceGasHandler`、`TankView` |
-| 有体积 | `getVolume() > 0` | 接口缓冲罐、P2P 缓冲罐、AE 接口每槽虚拟体积 |
-| 压力模型 | `getPressureModel()` 返回 `VARIABLE` 或 `FIXED` | 真实罐用 `VARIABLE`（默认），AE 接口槽位用 `FIXED` |
-| 可回滚 | `captureTransferSnapshot()` / `restoreDrainedGas()` | `GasBufferTank` 快照、AE 槽位写回 |
-| 预测 | `predictTransferLimits(gas, amount)` | 按承压/存量给出可抽/可注上限 |
-| 分组 | `getCompartmentIdentity()` | AE 接口每个槽位一个 identity；P2P 每个 part 一个 |
+这是一项与 CCB 0.1.x 实现不同的适配。ACE 0.2.4 不应与 CCB 0.1.1/0.1.2 混用；这些版本应使用 ACE 0.2.3。
 
-## 2. 四个接触点
+## P2P 的单向与回滚语义
 
-### 2.1 ME 气体接口方块：把缓冲罐直接交给 CCB
+P2P 输入端和输出端共享输入侧缓冲库存。输出端拒绝主动反向注入，但必须允许 CCB 在目标拒收部分气体时回滚未交付部分。这样既维持单向传输，也避免“拒收即丢气”。
 
-```java
-// init/ACECapabilities.java
-event.registerBlockEntity(
-        GasCapabilities.BLOCK,
-        ACEBlockEntities.ME_GAS_INTERFACE.get(),
-        (be, side) -> be.getTank());     // 每个面都是同一只 GasBufferTank
-```
+P2P 的各端分别向所在世界中的管网报告变更。测试覆盖输入端注气、输出端经止回阀传输到接口面板、反向流动拒绝，以及传输后库存总量守恒。
 
-缓冲罐实现 CCB 的两个接口（`core/GasBufferTank.java`）：
+## AE2 接口与总线边界
 
-```java
-public class GasBufferTank implements GasStorageHandler, GasPressureCompartment {
-    @Override public long getVolume()       { return volumeLiters; }
-    @Override public long getPressurePa()   { return GasPressure.pressure(gas.getAmount(), volumeLiters); }
-    @Override public long getMaxAmount()    { return GasPressure.amount(volumeLiters, maxPressurePa); }
-
-    @Override
-    public GasTransferSnapshot captureTransferSnapshot() { ... }   // 求解器回滚用
-}
-```
-
-AE 网络与这只罐之间的搬运完全在 `GasInterfaceBlockEntity.serverTick()` 里，用 AE2 的
-`StorageHelper.poweredInsert/poweredExtraction` 做"模拟 → 提交"，细节见
-[ME 气体接口](/guide/interface)。
-
-### 2.2 气体 P2P 隧道：输入端只收、输出端只放
-
-```java
-// device/p2p/GasP2PTunnelPart.java
-private GasBufferTank storage() {
-    if (!isOutput()) return buffer;                 // 输入端：自己的罐
-    GasP2PTunnelPart input = getInput();
-    return input != null ? input.buffer : null;     // 输出端：读输入端同一只罐
-}
-
-// TankView.fill：输出端永远返回 0，气体只能从输入端进
-// TankView.drain：输入端永远返回 EMPTY，输出端从输入罐抽并 deductTransportCost()
-```
-
-每个面的 `GasPressureCompartment` 都由 `TankView` 提供，所以 CCB 管道在两端都看到"一只真实的罐"。
-
-### 2.3 AE2 的 ME 接口：只抽不灌的固定压力源
-
-AE2 的 ME 接口本来就能把气体放进 9 个槽，但 CCB 管道不会主动来抽。所以给 `ae2:interface`
-补一个 `GasCapabilities.BLOCK`（`integration/AeInterfaceGasCompat.java`），并且每个槽位是一个
-**FIXED 压力**的虚拟容器：
-
-```java
-@Override public long getPressurePa()            { return SUPPLY_PRESSURE_PA; } // 100 kPa
-@Override public PressureModel getPressureModel() { return PressureModel.FIXED; }
-@Override public long fill(GasStack resource, GasAction action) { return 0; }   // 只抽不灌
-
-@Override
-public GasStack drain(long maxDrain, GasAction action) {
-    long extracted = inventory.extract(slot, key, Math.min(maxDrain, storedAmount()),
-            action.execute() ? Actionable.MODULATE : Actionable.SIMULATE);
-    return extracted <= 0 ? GasStack.EMPTY : key.toGasStack(extracted);
-}
-```
-
-只抽不灌是刻意的：AE2 拥有这些槽位并会按请求补货、把放不下的推回网络；如果 CCB 管道也能写入，
-两边每个 tick 会互相打架（复制 / 吞气）。样板供应器同理不纳入这条路径（其返回库存禁止外部抽取），
-气体推送走下一节的导出策略。
-
-### 2.4 AE2 原生总线 / 样板供应器：策略层
-
-```java
-// integration/ACEGasIntegration.java
-ExternalStorageStrategy.register(GasKeyType.TYPE, GasExternalStorageStrategy::new);   // 存储总线
-StackImportStrategy.register(GasKeyType.TYPE, ACEGasIntegration::createImportStrategy); // 输入总线
-StackExportStrategy.register(GasKeyType.TYPE, ACEGasIntegration::createExportStrategy); // 输出总线 + 样板供应器
-GenericSlotCapacities.register(GasKeyType.TYPE, INTERFACE_SLOT_CAPACITY);              // 接口/样板槽容量
-```
-
-`GasHandlerStrategy` 把 AE2 的 "AEKey + 数量" 翻译成相邻 CCB handler 的 `fill`/`drain`；
-`GasMachineExternalStorageFacade` 把每个 CCB 罐映射成 ME 的一个槽位。
-这条路径由 **AE2 设备主动 pull/push**，不参与 CCB 的压力求解。
-
-## 3. 与 CCB 0.1.2 的兼容性
-
-CCB 0.1.2（源码已提交到 `CreateCraftedBeginning` 仓库，尚未发布）的主要变更是
-**"Rework gas network flow and pressure scheduling"**：用 Zone / Branch 调度替换了原来的
-图求解器（移除 `GasPressureGraphSolver` 等，新增 `GasZonePressure`、`GasZoneRoute`、
-`GasBranchRound`、`GasFixedManifold` 等），传输执行改为 pair 级执行。
-
-对现有逻辑的影响评估：
-
-| 检查项 | 结论 |
+| 集成点 | ACE 0.2.4 的行为 |
 |---|---|
-| 公开 API（`api.gas.*`、`api.canister.*`） | **逐字节比较：无改动**（0.1.2 只改了 `api.gasreleasehandlers.*`，本模组未使用）→ 可直接编译 |
-| 端点契约（`GasStorageHandler` + `volume > 0`） | 新 `GasEndpointDiscovery` 仍是同一判定 → 我们的容器仍被识别 |
-| `PressureModel.FIXED` | 新 `GasEndpointPlanner` 仍区分 FIXED/VARIABLE，FIXED 直接使用 handler 报出的压力 → AE 接口槽位行为保持 |
-| 快照 / 回滚 | `GasTransferExecutor.executePooledTransfer` 仍调用 `captureTransferSnapshot`/`restoreDrainedGas` → 我们的实现继续生效 |
-| `predictTransferLimits` | 新 `GasNetworkPressureEndpoint` 仍使用 → 我们给出的抽/注上限继续生效 |
-| 槽位分组（`getCompartmentIdentity`） | 新 `GasEndpointPlanner` 仍按 identity 分组 → ME 接口"每槽一个组"的假设仍成立 |
-| 流量/时序 | 求解器调度方式改变，**同一网络的传输量、每 tick 顺序可能不同**；我们的代码不依赖顺序，但需要回归测试 |
+| ME 气体接口 | 为各设置槽呈现稳定的 CCB 压力气室；库存与压力设置改变后唤醒端口 |
+| AE2 原版 ME 接口/面板 | 将 AE2 气体库存映射到 CCB 气体处理器；总线面板按自己的库存对象隔离 |
+| 气体压力输入总线 | 只抽取所选气体；过滤器改变时支持传输回滚 |
+| 接口补货与过滤 | AE2 内容物变化、补货和筛选调整会通知管网重新检查端点 |
+| ME 存储不可用 | 不能写入网络的气体留在专用接口，不作为已交付量丢弃 |
 
-**结论：不会破坏现有逻辑，也不需要改代码；但 0.1.2 发布后需要跑一次运行时回归。**
-重点验证：
+## 特斯拉涡轮机供气教程
 
-1. ME 气体接口：空罐导入、满罐停止、双向模式在供给压力上下切换；
-2. AE2 ME 接口：单槽/多槽、不同气体、两个方向的管道同时抽取；
-3. 气体 P2P：输入只收、输出只放、断开输出后缓冲不丢气、扣费正常；
-4. 与 0.1.2 新增/调整的"气体释放、进气范围"相邻时的表现（例如接口旁边有开放管口）。
+玩家搭建与参数设置见[特斯拉涡轮机供气](/guide/turbine)。本节只记录 GameTest 的配置、观测结果及其解释边界。
 
-本模组声明的 CCB 版本范围是 `[0.1.1, 0.2)`，0.1.2 在范围内，发布后替换 jar 即可测试。
+### GameTest 配置
+
+测试在独立服务端世界中使用 8 个转子、4 个同向喷嘴和 CCB 高能灵质空气。单喷嘴测试每路独立运行。输出总线方案每条总线装 4 张速度卡和 1 张气体压力卡；接口方案每个 ME 气体接口目标量设为 64,000 GU，并经气密止回阀朝喷嘴单向供气。网络各自配备 AE 电源、ME 驱动器和预充气体的 256k 元件。
+
+### 实测结果
+
+| 供气方式 | 目标压力 | 稳态流量 | 测得压力等级 | 涡轮转速 |
+|---|---:|---:|---:|---:|
+| 单条输出总线 | 8 atm | 256 GU/t | 9.1904 | 64 RPM |
+| 同一总线运行中调到 16 atm | 16 atm | 256 GU/t | 15.5904 | 64 RPM |
+| 单个接口（第 9 槽） | 16 atm | 256 GU/t | 15.9480 | 64 RPM |
+| 四条输出总线 | 16 atm | 972.8 GU/t | 15.6109 | 240 RPM |
+| 四个接口 | 16 atm | 960 GU/t | 15.9512 | 240 RPM |
+| 对照：每 tick 将四个喷嘴补满 | 16 atm | 1,024 GU/t | 16 | 256 RPM |
+
+### 如何解读
+
+**实测事实：**四路输出总线和四个接口方案在该配置下都得到 15 级和 240 RPM；每 tick 补满喷嘴的对照组达到 16 级和 256 RPM。测试还观测到单喷嘴流量最高为 256 GU/t。
+
+**代码中的等级关系：**GameTest 以 CCB 同步到护目镜的数据读取流量及压力等级，并断言转速等于整数供气等级乘以涡轮基础转速。单路 256 GU/t 对应 4 级；四路稳定供气的观测等级为 15。该断言是测试配置与实现行为，不表示任意布局都能仅凭压力设定达到同一流量或转速。
+
+**不要混淆目标压力与连续供气：**16 atm 是设置的目标/上限。总线按 AE2 调度间隔补气，接口通过止回阀按实际压差传输；喷气时压力会变化。因此四路实机布线读数低于“每 tick 补满”的对照组。更多验证细节见 [ACE v0.2.4 的 CCB 0.2.0 适配说明](https://github.com/DaKang233/AppliedCraftedEnergistics/blob/v0.2.4/docs/CCB_020.md)。
+
+## 发布验证范围
+
+ACE v0.2.4 发布说明记录 10 项服务端 GameTest 全部通过。测试覆盖管网端口唤醒、过滤器调整后的回滚、多气体筛选、接口库存隔离、P2P 止回与库存守恒，以及涡轮机单路/四路供气。完整变更记录见 [v0.2.3…v0.2.4 比较](https://github.com/DaKang233/AppliedCraftedEnergistics/compare/v0.2.3...v0.2.4)。
+
+**CCB 0.2.0 的已知日志问题：**CCB 发布包含有两条引用已移除物品的旧滤网配方，游戏可能报告配方解析失败；ACE 没有覆盖它们。此项不属于 ACE GameTest 失败。

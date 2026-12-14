@@ -117,6 +117,6 @@
 - 0.1.x 的 `gas_interface.bufferVolumeLiters`、`supplyPressureKpa`、`transferRate`、`energyPerKiloGasUnit` 配置项废弃。
 
 ::: tip AE2 原版 ME 接口
-0.2.2 通过 `AeInterfaceGasCompat` 为原版 `ae2:interface` 重新注册气体能力：CCB 管道可以从接口槽位抽气。
-ACE 自己的 ME 气体接口仍提供逐槽压力、模式与缓存控制。
+ACE 0.2.2 起通过适配层向 CCB 管网开放 AE2 原版 `ae2:interface` 和面板库存；ACE 0.2.4 更新了端口身份及库存变更后的管网唤醒逻辑，以适配 CCB 0.2.x。
+ACE 自己的 ME 气体接口还提供逐槽压力、模式与缓存控制。版本对应关系见[安装与版本](/guide/install)。
 :::

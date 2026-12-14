@@ -10,7 +10,7 @@
 | 加载器 | NeoForge 21.1.251+ |
 | 前置 | AE2 19.2.x、Create 6.0.10.x、Create: Crafted Beginning 0.1.x |
 | 可选前置 | MEGA Cells 4.11.x（仅 1M–256M 元件默认配方） |
-| 当前版本 | 0.2.2 |
+| 当前版本 | 0.2.4 |
 | 源码 | [GitHub](https://github.com/DaKang233/AppliedCraftedEnergistics) |
 
 ## 能做什么
