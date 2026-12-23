@@ -6,6 +6,9 @@ hero:
   tagline: 在 Windows 与 Android 保存抽卡、养成和挑战记录，随时回看并带走自己的档案。
   actions:
     - theme: brand
+      text: 下载开发版
+      link: /download/
+    - theme: alt
       text: 开始使用
       link: /guide/install
     - theme: alt

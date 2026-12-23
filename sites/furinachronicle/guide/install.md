@@ -12,7 +12,7 @@ FurinaChronicle 优先支持 Windows 和 Android。请以项目正式发布公�
 
 ## Android
 
-从项目公告下载与你的设备和发行渠道匹配的 APK。Android 可能要求授权当前浏览器或文件管理器安装应用。
+在[开发版下载页](../download/)下载 ARM64 APK。开发版以 FurinaChronicle Dev 显示，可与常规版并存。Android 可能要求授权当前浏览器或文件管理器安装应用。
 
 升级前先导出档案备份。若系统拒绝覆盖安装，核对新旧包使用的应用标识、签名和版本。保留旧应用，直到确认已有可读取的备份。
 

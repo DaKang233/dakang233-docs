@@ -10,6 +10,7 @@ export default defineConfig({
   head: [['meta', { name: 'theme-color', content: '#385bb8' }]],
   themeConfig: {
     nav: [
+      { text: '开发版下载', link: '/download/' },
       { text: '使用指南', link: '/guide/install' },
       { text: '法律与隐私', items: [
         { text: '使用协议', link: '/terms/' },
